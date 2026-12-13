@@ -37,7 +37,10 @@ const REASONING_MODEL_PATTERN = /(deepseek|\/r1|-r1:|o1|o3|gpt-5|qwq|magistral-m
 export function getModel(task: AITask): string {
   const perTask = process.env[`OPENROUTER_MODEL_${task.toUpperCase()}`];
   const globalOverride = process.env.OPENROUTER_MODEL;
-  const resolved = perTask || globalOverride || DEFAULT_MODELS[task];
+  // A dedicated test key can fund the latency-optimized model independently.
+  const taskDefault = task === 'test' && process.env.OPENROUTER_TEST_API_KEY?.trim()
+    ? 'google/gemini-2.5-flash-lite' : DEFAULT_MODELS[task];
+  const resolved = perTask || globalOverride || taskDefault;
   return resolved || FALLBACK_MODEL;
 }
 

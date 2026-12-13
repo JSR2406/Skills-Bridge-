@@ -11,6 +11,7 @@ require.extensions['.ts'] = (module, filename) => {
   }).outputText, filename);
 };
 const { parseTestInput, generateTest, validateQuestions } = require('../src/lib/ai/testGeneration.ts');
+const { getModel } = require('../src/lib/ai/models.ts');
 const { chatCompletion } = require('../src/lib/ai/openrouter.ts');
 require.extensions['.ts'] = previous;
 const input = parseTestInput({ subject: 'CS', topic: 'Arrays', questionCount: 5 });
@@ -19,6 +20,22 @@ const questions = Array.from({length: 5}, (_, i) => ({
   explanation: 'An explanation.', category: 'Conceptual',
 }));
 const response = { text: JSON.stringify({questions}), model: 'mock' };
+
+
+test('dedicated key enables the fast test model without changing other model defaults', () => {
+  const keys = ['OPENROUTER_TEST_API_KEY', 'OPENROUTER_MODEL_TEST', 'OPENROUTER_MODEL'];
+  const saved = keys.map(k => process.env[k]);
+  try {
+    keys.forEach(k => delete process.env[k]);
+    const doubt = getModel('doubt');
+    assert.equal(getModel('test'), 'openrouter/free');
+    process.env.OPENROUTER_TEST_API_KEY = 'dummy-not-a-real-key';
+    assert.equal(getModel('test'), 'google/gemini-2.5-flash-lite');
+    assert.equal(getModel('doubt'), doubt);
+    process.env.OPENROUTER_MODEL_TEST = 'openrouter/free';
+    assert.equal(getModel('test'), 'openrouter/free');
+  } finally { keys.forEach((k,i) => saved[i] === undefined ? delete process.env[k] : process.env[k] = saved[i]); }
+});
 
 test('validates complete test and rejects duplicate, incomplete or bad options', () => {
   assert.equal(validateQuestions({questions}, 5).length, 5);

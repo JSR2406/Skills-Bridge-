@@ -9,7 +9,7 @@ export async function POST(req: Request) {
   try { input = parseTestInput(await req.json()); }
   catch { return NextResponse.json({ error: 'Enter a valid subject, topic, difficulty and 1–10 questions.' }, { status: 400 }); }
 
-  const apiKey = process.env.OPENROUTER_API_KEY;
+  const apiKey = process.env.OPENROUTER_TEST_API_KEY?.trim() || process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return NextResponse.json({ error: 'Test generation is not configured.' }, { status: 503 });
 
   try {
