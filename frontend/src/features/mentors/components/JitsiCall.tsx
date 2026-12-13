@@ -30,9 +30,18 @@ export function JitsiCall({ roomName, displayName, startWithVideoMuted = false, 
 
   useEffect(() => {
     let cleanedUp = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let script: HTMLScriptElement | null = null;
+    const fail = () => {
+      if (!window.JitsiMeetExternalAPI) script?.remove();
+      if (!cleanedUp) {
+        setErrorMsg('Could not load Jitsi Meet. Check your connection or use the direct link.');
+        setStatus('error');
+      }
+    };
 
     function initJitsi() {
-      if (cleanedUp || !containerRef.current || !window.JitsiMeetExternalAPI) return;
+      if (cleanedUp || !containerRef.current || !window.JitsiMeetExternalAPI || apiRef.current) return;
 
       try {
         apiRef.current = new window.JitsiMeetExternalAPI('meet.jit.si', {
@@ -62,11 +71,11 @@ export function JitsiCall({ roomName, displayName, startWithVideoMuted = false, 
         });
 
         apiRef.current.addListener('videoConferenceJoined', () => {
-          if (!cleanedUp) setStatus('ready');
+          if (!cleanedUp) { clearTimeout(timeout); setStatus('ready'); }
         });
 
         apiRef.current.addListener('readyToClose', () => {
-          onClose();
+          if (!cleanedUp) onClose();
         });
 
         apiRef.current.addListener('errorOccurred', (event: any) => {
@@ -77,15 +86,13 @@ export function JitsiCall({ roomName, displayName, startWithVideoMuted = false, 
           }
         });
 
-        // Fallback: mark ready after 8s even if the joined event doesn't fire
-        setTimeout(() => {
-          if (!cleanedUp && status === 'loading') setStatus('ready');
-        }, 8000);
+        // Keep the iframe visible while Jitsi handles permissions and sign-in.
+        // Never claim a call joined until Jitsi emits videoConferenceJoined.
 
       } catch (err: any) {
         console.error('Failed to init Jitsi:', err);
         if (!cleanedUp) {
-          setErrorMsg(err.message || 'Could not initialize video call.');
+          setErrorMsg('Could not initialize the call. Try the direct link.');
           setStatus('error');
         }
       }
@@ -95,34 +102,33 @@ export function JitsiCall({ roomName, displayName, startWithVideoMuted = false, 
     if (window.JitsiMeetExternalAPI) {
       initJitsi();
     } else {
-      const existing = document.getElementById('jitsi-api-script');
-      if (existing) {
-        existing.addEventListener('load', initJitsi);
-      } else {
-        const script = document.createElement('script');
+      script = document.getElementById('jitsi-api-script') as HTMLScriptElement | null;
+      if (!script) {
+        script = document.createElement('script');
         script.id = 'jitsi-api-script';
         script.src = 'https://meet.jit.si/external_api.js';
         script.async = true;
-        script.onload = initJitsi;
-        script.onerror = () => {
-          if (!cleanedUp) {
-            setErrorMsg('Failed to load Jitsi Meet. Check your internet connection.');
-            setStatus('error');
-          }
-        };
         document.head.appendChild(script);
       }
+      script.addEventListener('load', initJitsi);
+      script.addEventListener('error', fail);
+      timeout = setTimeout(() => {
+        if (!apiRef.current) fail();
+      }, 15000);
     }
 
     return () => {
       cleanedUp = true;
+      clearTimeout(timeout);
+      script?.removeEventListener('load', initJitsi);
+      script?.removeEventListener('error', fail);
       if (apiRef.current) {
         try { apiRef.current.dispose(); } catch {}
         apiRef.current = null;
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fullRoomName, displayName]);
+  }, [fullRoomName, displayName, startWithVideoMuted, onClose]);
 
   return (
     <div className="relative w-full h-full flex flex-col" style={{ minHeight: '100vh', background: '#090f1c' }}>
@@ -155,7 +161,7 @@ export function JitsiCall({ roomName, displayName, startWithVideoMuted = false, 
             href={jitsiDirectLink}
             target="_blank"
             rel="noopener noreferrer"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold text-[#8899b8] transition-all hover:text-[#dae2fd]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold text-[#8899b8] transition-all hover:text-[#dae2fd]"
             style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' }}
           >
             Open in Browser
@@ -173,7 +179,7 @@ export function JitsiCall({ roomName, displayName, startWithVideoMuted = false, 
 
       {/* Loading overlay */}
       {status === 'loading' && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-5" style={{ background: '#090f1c' }}>
+        <div className="flex items-center justify-center gap-3 py-3" style={{ background: '#090f1c' }}>
           <div
             className="w-16 h-16 rounded-2xl flex items-center justify-center"
             style={{ background: 'linear-gradient(135deg, rgba(79,219,200,0.15), rgba(221,183,255,0.08))', border: '1px solid rgba(79,219,200,0.2)' }}
@@ -227,7 +233,7 @@ export function JitsiCall({ roomName, displayName, startWithVideoMuted = false, 
         ref={containerRef}
         className="flex-1"
         style={{
-          opacity: status === 'ready' ? 1 : 0,
+          display: status === 'error' ? 'none' : 'block',
           transition: 'opacity 0.5s ease',
           minHeight: 'calc(100vh - 57px)',
         }}

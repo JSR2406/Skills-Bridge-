@@ -119,7 +119,7 @@ export default function MessagesPage() {
 
   const startCall = async (type: 'video' | 'voice') => {
     if (!activeConvId || !user || !profile || !otherUid) return;
-    const roomId = `skillbridge_${activeConvId}_${Date.now()}`;
+    const roomId = crypto.randomUUID();
     try {
       await sendCallInvite(
         activeConvId,

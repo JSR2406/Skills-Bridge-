@@ -165,7 +165,7 @@ export default function MentorProfilePage() {
         mentor.userId, mentor.name, mentor.avatarUrl || ''
       );
       
-      const roomId = `skillbridge_${convId}_${Date.now()}`;
+      const roomId = crypto.randomUUID();
       await sendCallInvite(
         convId,
         user.uid,
