@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { getUserAttempts, saveGeneratedTest, getAvailableTests } from '@/features/tests/api';
@@ -23,6 +23,8 @@ export default function PracticeTestsPage() {
   const [topic, setTopic] = useState('');
   const [difficulty, setDifficulty] = useState<'easy' | 'medium' | 'hard'>('medium');
   const [isGenerating, setIsGenerating] = useState(false);
+  const generationLock = useRef(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -45,15 +47,18 @@ export default function PracticeTestsPage() {
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subject || !topic) {
+    if (generationLock.current) return;
+    if (!subject.trim() || !topic.trim()) {
       toast.error('Subject and Topic are required');
       return;
     }
 
+    generationLock.current = true;
     try {
       setIsGenerating(true);
       const res = await fetch('/api/ai/generate-test', {
         method: 'POST',
+        signal: AbortSignal.timeout(25000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subject, topic, difficulty, questionCount: 5 })
       });
@@ -62,7 +67,8 @@ export default function PracticeTestsPage() {
       if (!res.ok) throw new Error(data.error);
 
       if (data.questions && data.questions.length > 0) {
-        // save test
+        setIsSaving(true);
+        // Save before navigation to preserve the test and scoring workflow.
         const testId = await saveGeneratedTest({
           subject,
           topic,
@@ -79,8 +85,10 @@ export default function PracticeTestsPage() {
         toast.error('AI generated an empty test');
       }
     } catch (err: any) {
-      toast.error(err.message || 'Failed to generate test');
+      toast.error(err?.name === 'TimeoutError' ? 'Generation timed out. Please try again.' : err.message || 'Failed to generate test');
     } finally {
+      generationLock.current = false;
+      setIsSaving(false);
       setIsGenerating(false);
     }
   };
@@ -140,6 +148,7 @@ export default function PracticeTestsPage() {
                     value={subject}
                     onChange={e => setSubject(e.target.value)}
                     required
+                    disabled={isGenerating}
                     className="w-full h-11 px-4 rounded-xl text-sm outline-none transition-all duration-300"
                     style={{ 
                       background: 'rgba(19, 27, 46, 0.7)', 
@@ -157,6 +166,7 @@ export default function PracticeTestsPage() {
                     value={topic}
                     onChange={e => setTopic(e.target.value)}
                     required
+                    disabled={isGenerating}
                     className="w-full h-11 px-4 rounded-xl text-sm outline-none transition-all duration-300"
                     style={{ 
                       background: 'rgba(19, 27, 46, 0.7)', 
@@ -174,6 +184,7 @@ export default function PracticeTestsPage() {
                       <button
                         key={d}
                         type="button"
+                        disabled={isGenerating}
                         onClick={() => setDifficulty(d)}
                         className={`flex-1 h-10 rounded-lg text-sm font-bold capitalize transition-all duration-200 ${
                           difficulty === d 
@@ -205,7 +216,7 @@ export default function PracticeTestsPage() {
                   {isGenerating ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                      Generating...
+                      {isSaving ? 'Saving...' : 'Generating...'}
                     </>
                   ) : (
                     <>

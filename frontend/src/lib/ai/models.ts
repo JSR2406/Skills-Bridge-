@@ -26,7 +26,7 @@ const DEFAULT_MODELS: Record<AITask, string> = {
 
   // Cheap + fast: small structured payloads (MCQs, tags, Mermaid) where a
   // reasoning pass adds latency without adding insight.
-  test: 'google/gemini-2.0-flash-001',
+  test: 'google/gemini-2.5-flash-lite',
   diagram: 'google/gemini-2.0-flash-001',
   tags: 'google/gemini-2.0-flash-001',
 };
