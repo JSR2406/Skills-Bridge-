@@ -7,7 +7,7 @@
 //   2. OPENROUTER_MODEL           global override for every task
 //   3. the built-in default below
 //
-// `openrouter/free` is never a default — it is the FALLBACK_MODEL, used when a
+// The practice-test task defaults to the free router; other tasks use FALLBACK_MODEL when a
 // configured model is unavailable on the account (no credits, model disabled,
 // transient provider error). See `openrouter.ts` for the automatic retry.
 
@@ -26,7 +26,7 @@ const DEFAULT_MODELS: Record<AITask, string> = {
 
   // Cheap + fast: small structured payloads (MCQs, tags, Mermaid) where a
   // reasoning pass adds latency without adding insight.
-  test: 'google/gemini-2.0-flash-001',
+  test: FALLBACK_MODEL, // Account has no paid credits; avoid a known-failing paid request.
   diagram: 'google/gemini-2.0-flash-001',
   tags: 'google/gemini-2.0-flash-001',
 };
@@ -37,7 +37,10 @@ const REASONING_MODEL_PATTERN = /(deepseek|\/r1|-r1:|o1|o3|gpt-5|qwq|magistral-m
 export function getModel(task: AITask): string {
   const perTask = process.env[`OPENROUTER_MODEL_${task.toUpperCase()}`];
   const globalOverride = process.env.OPENROUTER_MODEL;
-  const resolved = perTask || globalOverride || DEFAULT_MODELS[task];
+  // A dedicated test key can fund the latency-optimized model independently.
+  const taskDefault = task === 'test' && process.env.OPENROUTER_TEST_API_KEY?.trim()
+    ? 'google/gemini-2.5-flash-lite' : DEFAULT_MODELS[task];
+  const resolved = perTask || globalOverride || taskDefault;
   return resolved || FALLBACK_MODEL;
 }
 

@@ -24,6 +24,10 @@ export interface CompletionOptions {
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** Optional per-attempt deadline and provider routing for latency-sensitive tasks. */
+  attemptTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
+  fastJson?: boolean;
 }
 
 export class OpenRouterError extends Error {
@@ -60,6 +64,7 @@ async function request(
       messages: typeof opts.messages === 'function' ? opts.messages(model) : opts.messages,
       temperature: opts.temperature ?? 0.4,
       max_tokens: opts.maxTokens ?? 2048,
+      ...(opts.fastJson ? { response_format: { type: "json_object" }, provider: { sort: "throughput" } } : {}),
     }),
   });
 
@@ -74,7 +79,7 @@ async function request(
   // Reasoning models put their scratchpad in `content` for some providers and
   // in a sibling `reasoning` field for others — drop either before parsing.
   const reasoning = json?.choices?.[0]?.message?.reasoning;
-  const body = [reasoning, raw].filter(Boolean).join('\n');
+  const body = opts.fastJson ? raw : [reasoning, raw].filter(Boolean).join('\n');
   return isReasoningModel(model) ? stripThinkTags(body) : body;
 }
 
@@ -93,12 +98,19 @@ export async function chatCompletion(
 ): Promise<{ text: string; model: string }> {
   const preferred = getModel(opts.task);
 
+  const attempt = (model: string, timeout?: number) => {
+    const deadline = timeout ? AbortSignal.timeout(timeout) : undefined;
+    const signal = opts.signal && deadline ? AbortSignal.any([opts.signal, deadline]) : opts.signal ?? deadline;
+    return request(apiKey, model, { ...opts, signal });
+  };
   try {
-    return { text: await request(apiKey, preferred, opts), model: preferred };
+    return { text: await attempt(preferred, opts.attemptTimeoutMs), model: preferred };
   } catch (err) {
-    if (preferred === FALLBACK_MODEL) throw err;
+    if (preferred === FALLBACK_MODEL || opts.signal?.aborted) throw err;
+    // Authentication and malformed requests are not fixed by retrying another provider.
+    if (opts.fastJson && err instanceof OpenRouterError && [400, 401, 403, 422].includes(err.status)) throw err;
     console.warn(`[ai] ${preferred} failed, retrying on ${FALLBACK_MODEL}:`, (err as Error).message);
-    return { text: await request(apiKey, FALLBACK_MODEL, opts), model: FALLBACK_MODEL };
+    return { text: await attempt(FALLBACK_MODEL, opts.fallbackTimeoutMs ?? opts.attemptTimeoutMs), model: FALLBACK_MODEL };
   }
 }
 

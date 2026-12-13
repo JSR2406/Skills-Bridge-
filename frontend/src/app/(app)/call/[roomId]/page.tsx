@@ -16,7 +16,7 @@ function RoomCallInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const rawRoomId = decodeURIComponent(params.roomId || '');
+  const rawRoomId = params.roomId || '';
   // Strip leading "skillsbridge-" prefix so JitsiCall doesn't double it
   const roomId = rawRoomId.replace(/^skillsbridge-/, '');
   const displayName = searchParams.get('name') || 'Participant';
@@ -25,7 +25,7 @@ function RoomCallInner() {
     router.push('/sessions');
   }, [router]);
 
-  if (!roomId) {
+  if (!/^[a-zA-Z0-9_-]{1,240}$/.test(roomId)) {
     return (
       <div className="min-h-screen flex items-center justify-center" style={{ background: '#090f1c' }}>
         <p className="text-[#8899b8]">Invalid room ID.</p>
@@ -35,7 +35,7 @@ function RoomCallInner() {
 
   return (
     <div style={{ height: '100vh', overflow: 'hidden' }}>
-      <JitsiCall roomName={roomId} displayName={displayName} onClose={handleClose} />
+      <JitsiCall roomName={roomId} displayName={displayName} startWithVideoMuted={searchParams.get('type') === 'voice'} onClose={handleClose} />
     </div>
   );
 }
