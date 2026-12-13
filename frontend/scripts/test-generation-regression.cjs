@@ -33,7 +33,7 @@ test('simultaneous identical generations share one provider request; later test 
     calls++;
     assert.equal(opts.maxTokens, 2200);
     assert.equal(opts.fastJson, true);
-    assert.equal(opts.attemptTimeoutMs, 12000);
+    assert.ok([12000, 20000].includes(opts.attemptTimeoutMs));
     await new Promise(resolve => setTimeout(resolve, 15));
     return response;
   };
