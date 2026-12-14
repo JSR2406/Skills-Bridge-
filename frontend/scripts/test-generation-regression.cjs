@@ -13,6 +13,7 @@ require.extensions['.ts'] = (module, filename) => {
 const { parseTestInput, generateTest, validateQuestions } = require('../src/lib/ai/testGeneration.ts');
 const { getModel } = require('../src/lib/ai/models.ts');
 const { chatCompletion } = require('../src/lib/ai/openrouter.ts');
+const { makeTestBurstLimiter, verifyTestAccess } = require('../src/lib/ai/testAccess.ts');
 require.extensions['.ts'] = previous;
 const input = parseTestInput({ subject: 'CS', topic: 'Arrays', questionCount: 5 });
 const questions = Array.from({length: 5}, (_, i) => ({
@@ -20,6 +21,34 @@ const questions = Array.from({length: 5}, (_, i) => ({
   explanation: 'An explanation.', category: 'Conceptual',
 }));
 const response = { text: JSON.stringify({questions}), model: 'mock' };
+
+test('practice access requires a verified enabled Firebase account', async () => {
+  const token = 'sample.header.signature';
+  let sent = 0;
+  const lookup = async (url, options) => {
+    sent++;
+    assert.equal(url.origin, 'https://identitytoolkit.googleapis.com');
+    assert.deepEqual(JSON.parse(options.body), { idToken: token });
+    return Response.json({ users: [{ localId: 'student-1' }] });
+  };
+  assert.deepEqual(await verifyTestAccess(null, 'test-key', lookup), { status: 401 });
+  assert.deepEqual(await verifyTestAccess('not-a-bearer', 'test-key', lookup), { status: 401 });
+  assert.deepEqual(await verifyTestAccess(`Bearer ${token}`, undefined, lookup), { status: 503 });
+  assert.equal(sent, 0);
+  assert.deepEqual(await verifyTestAccess(`Bearer ${token}`, 'test-key', lookup), { status: 200, uid: 'student-1' });
+  assert.deepEqual(await verifyTestAccess(`Bearer ${token}`, 'test-key', async () =>
+    Response.json({ users: [{ localId: 'student-1', disabled: true }] })), { status: 401 });
+  assert.deepEqual(await verifyTestAccess(`Bearer ${token}`, 'test-key', async () =>
+    new Response(null, { status: 503 })), { status: 503 });
+});
+
+test('practice burst gate is per account and resets after one minute', () => {
+  const allow = makeTestBurstLimiter();
+  for (let i = 0; i < 6; i++) assert.equal(allow('user-1', 0), true);
+  assert.equal(allow('user-1', 59_999), false);
+  assert.equal(allow('user-2', 59_999), true);
+  assert.equal(allow('user-1', 60_000), true);
+});
 
 
 test('dedicated key enables the fast test model without changing other model defaults', () => {

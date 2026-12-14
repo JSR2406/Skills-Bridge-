@@ -1,13 +1,22 @@
 import { NextResponse } from 'next/server';
 import { generateTest, parseTestInput, testErrorStatus } from '@/lib/ai/testGeneration';
+import { makeTestBurstLimiter, verifyTestAccess } from '@/lib/ai/testAccess';
 
 export const maxDuration = 30;
+const allowBurst = makeTestBurstLimiter();
 
 export async function POST(req: Request) {
   const start = performance.now();
+  const access = await verifyTestAccess(req.headers.get('authorization'), process.env.NEXT_PUBLIC_FIREBASE_API_KEY);
+  if (access.status !== 200) return NextResponse.json({
+    error: access.status === 401 ? 'Sign in to generate a practice test.' : 'Sign-in verification is temporarily unavailable.',
+  }, { status: access.status });
   let input;
   try { input = parseTestInput(await req.json()); }
   catch { return NextResponse.json({ error: 'Enter a valid subject, topic, difficulty and 1–10 questions.' }, { status: 400 }); }
+
+  if (!allowBurst(access.uid)) return NextResponse.json({ error: 'Too many attempts. Try again in a minute.' },
+    { status: 429, headers: { 'Retry-After': '60' } });
 
   const apiKey = process.env.OPENROUTER_TEST_API_KEY?.trim() || process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return NextResponse.json({ error: 'Test generation is not configured.' }, { status: 503 });

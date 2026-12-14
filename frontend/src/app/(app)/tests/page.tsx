@@ -48,6 +48,10 @@ export default function PracticeTestsPage() {
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (generationLock.current) return;
+    if (!user) {
+      toast.error('Sign in to generate a practice test.');
+      return;
+    }
     if (!subject.trim() || !topic.trim()) {
       toast.error('Subject and Topic are required');
       return;
@@ -56,10 +60,11 @@ export default function PracticeTestsPage() {
     generationLock.current = true;
     try {
       setIsGenerating(true);
+      const token = await user.getIdToken();
       const res = await fetch('/api/ai/generate-test', {
         method: 'POST',
-        signal: AbortSignal.timeout(25000),
-        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(29000),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ subject, topic, difficulty, questionCount: 5 })
       });
       
