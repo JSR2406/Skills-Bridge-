@@ -65,17 +65,44 @@ service cloud.firestore {
 
     match /mentorSlots/{slotId} {
       allow read: if isAuth();
-      allow write: if isAuth() && (
-        (request.method == 'create' && request.resource.data.mentorId == request.auth.uid) ||
-        (request.method == 'update' && resource.data.mentorId == request.auth.uid) ||
-        (request.method == 'update' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isBooked'])) // Allow students to book
-      );
+      allow create: if isAuth()
+        && request.resource.data.mentorId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['mentorId', 'startTime', 'endTime', 'isBooked', 'meetingType', 'meetingLink', 'fee', 'createdAt'])
+        && request.resource.data.isBooked == false
+        && request.resource.data.fee is int
+        && request.resource.data.fee > 0
+        && request.resource.data.fee <= 100000
+        && request.resource.data.startTime is timestamp
+        && request.resource.data.endTime is timestamp
+        && request.resource.data.endTime > request.resource.data.startTime
+        && request.resource.data.meetingType == 'jitsi'
+        && request.resource.data.meetingLink == ''
+        && request.resource.data.createdAt == request.time;
+      // Current UI only patches its deterministic meeting link after create.
+      // No client (including the owner) can reserve or change a booked slot.
+      allow update: if isAuth()
+        && resource.data.mentorId == request.auth.uid
+        && resource.data.isBooked == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['meetingLink'])
+        && request.resource.data.meetingLink == '/call/' + slotId;
+      allow delete: if isAuth()
+        && resource.data.mentorId == request.auth.uid
+        && resource.data.isBooked == false;
     }
 
     match /bookings/{bookingId} {
       allow read: if isAuth() && (resource.data.studentId == request.auth.uid || resource.data.mentorId == request.auth.uid);
-      allow create: if isAuth() && request.resource.data.studentId == request.auth.uid;
-      allow update: if isAuth() && (resource.data.studentId == request.auth.uid || resource.data.mentorId == request.auth.uid);
+      // The browser can never create or settle a payment or booking.
+      allow create, delete: if false;
+      // Keep the existing post-session rating marker only. All ownership,
+      // pricing, payment, meeting, and booking-status fields remain immutable.
+      allow update: if isAuth()
+        && resource.data.studentId == request.auth.uid
+        && resource.data.endTime <= request.time
+        && resource.data.bookingStatus != 'cancelled'
+        && resource.data.get('ratingSubmitted', false) == false
+        && request.resource.data.ratingSubmitted == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingSubmitted']);
     }
 
     // Real-time Chat

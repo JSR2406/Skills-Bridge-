@@ -309,7 +309,8 @@ const BOOKINGS = [
     studentId: 'student_002',
     studentName: 'Dev Kapoor',
     amount: 400,
-    paymentStatus: 'paid',
+    demo: true,
+    paymentStatus: 'pending', // Synthetic history; no payment was made.
     bookingStatus: 'completed',
     meetingLink: '/call/slot_003',
     startTime: ts(-5),

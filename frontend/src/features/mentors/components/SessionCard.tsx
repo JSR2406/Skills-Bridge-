@@ -117,14 +117,17 @@ export function SessionCard({ session, isMentor, onRate, index = 0 }: SessionCar
             >
               {session.bookingStatus === 'cancelled' ? 'Cancelled' : isUpcoming ? 'Scheduled' : 'Completed'}
             </span>
-            {session.paymentStatus === 'paid' && (
+            {session.demo && (
+              <span className="text-xs text-muted-foreground">Demo session (no payment)</span>
+            )}
+            {!session.demo && session.paymentStatus === 'paid' && (
               <span className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-widest text-[#4fdbc8] bg-[rgba(79,219,200,0.05)] rounded-md border border-[rgba(79,219,200,0.1)]">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Paid
+                <CheckCircle2 className="w-3.5 h-3.5" /> Legacy payment (unverified)
               </span>
             )}
-            {session.paymentStatus === 'refunded' && (
+            {!session.demo && session.paymentStatus === 'refunded' && (
               <span className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-widest text-[#ddb7ff] bg-[rgba(221,183,255,0.05)] rounded-md border border-[rgba(221,183,255,0.15)]">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Refunded
+                <CheckCircle2 className="w-3.5 h-3.5" /> Legacy refund (unverified)
               </span>
             )}
           </div>

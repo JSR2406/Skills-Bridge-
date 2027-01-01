@@ -42,6 +42,8 @@ export interface SessionBooking {
   studentId: string;
   studentName: string;
   amount: number;
+  /** Synthetic seeded history; never a real payment. */
+  demo?: boolean;
   paymentStatus: 'pending' | 'paid' | 'failed' | 'refunded';
   razorpayOrderId?: string;
   razorpayPaymentId?: string;
