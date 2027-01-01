@@ -193,7 +193,7 @@ export const PRICING_FAQ: PricingFaq[] = [
   {
     question: 'How does mentor session pricing work?',
     answer:
-      'Each mentor sets a fee per availability slot. You pay only for sessions you book, through Razorpay, and the mentor keeps the share shown on their tier (85% on Starter, 95% on Pro Mentor and Campus Partner).',
+      'Each mentor lists a fee for an availability slot. Paid checkout is currently unavailable; the displayed tiers are for reference.',
   },
   {
     question: 'Are mentor sessions included in a student plan?',
@@ -213,6 +213,6 @@ export const PRICING_FAQ: PricingFaq[] = [
   {
     question: 'Is payment processing secure?',
     answer:
-      'Card details never touch our servers. Razorpay handles checkout and we verify the payment signature server-side before a booking is confirmed.',
+      'Paid checkout is currently unavailable while the server-owned order and verification workflow is secured.',
   },
 ];

@@ -1,18 +1,26 @@
 // ── API: GET /api/cron/session-reminders  (Vercel cron, `0 0 * * *`)
 // Admin-gated daily sweep: finds bookings starting within the next 24h and
 // sends each participant an in-app notification + web push reminder.
-import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/firebase/config';
-import {
-  collection, query, where, getDocs, doc, Timestamp, runTransaction,
-} from 'firebase/firestore';
+import type { NextRequest } from 'next/server';
+import { timingSafeEqual } from 'node:crypto';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   // ── Auth: CRON_SECRET bearer token ───────────────────────────────────────
   // Vercel passes this automatically when the cron job fires.
   // Never expose CRON_SECRET in client bundles — server-only env var.
-  const auth = request.headers.get('Authorization');
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  const secret = process.env.CRON_SECRET;
+  // A missing, blank, short, or placeholder secret never authorizes work.
+  if (!secret || secret.trim() !== secret || secret.length < 32 ||
+      /^(?:undefined|null|placeholder|change-me|replace-me|your-secret)/i.test(secret)) {
+    return new Response('Unauthorized', { status: 401 });
+  }
+  const auth = request.headers.get('Authorization') || '';
+  const expected = Buffer.from(`Bearer ${secret}`);
+  const supplied = Buffer.from(auth);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
     return new Response('Unauthorized', { status: 401 });
   }
 
@@ -26,6 +34,10 @@ export async function GET(request: NextRequest) {
   let processed = 0;
 
   try {
+    // Provider modules are not initialized unless the existing explicit
+    // cron authorization gate has been successfully passed.
+    const { db } = await import('@/lib/firebase/config');
+    const { collection, query, where, getDocs, doc, Timestamp, runTransaction } = await import('firebase/firestore');
     const bookingsRef = collection(db, 'bookings');
     const q = query(bookingsRef, where('bookingStatus', '==', 'confirmed'));
     const snap = await getDocs(q);
@@ -103,10 +115,10 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, processed });
+    return Response.json({ success: true, processed });
   } catch (err: any) {
     console.error('Cron error:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return Response.json({ error: err.message }, { status: 500 });
   }
 }
 
