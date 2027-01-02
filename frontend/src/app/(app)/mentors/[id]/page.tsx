@@ -3,14 +3,14 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/features/auth/hooks/useAuth';
-import { getMentorProfile, getMentorSlots, bookSlotTransaction, confirmBookingPayment } from '@/features/mentors/api';
+import { getMentorProfile, getMentorSlots } from '@/features/mentors/api';
 import { MentorProfile, MentorSlot } from '@/features/mentors/types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { LoadingSkeleton } from '@/components/shared/LoadingSkeleton';
-import { Star, Video, Clock, IndianRupee, Loader2, Calendar, MessageSquare, Phone } from 'lucide-react';
+import { Star, Video, Clock, IndianRupee, Calendar, MessageSquare, Phone } from 'lucide-react';
 import { toast } from 'sonner';
 import { getOrCreateConversation, sendCallInvite } from '@/features/messages/api';
 
@@ -22,7 +22,6 @@ export default function MentorProfilePage() {
   const [mentor, setMentor] = useState<MentorProfile | null>(null);
   const [slots, setSlots] = useState<MentorSlot[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isBooking, setIsBooking] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -41,102 +40,6 @@ export default function MentorProfilePage() {
     }
     load();
   }, [params.id]);
-
-  const handleBookSlot = async (slot: MentorSlot) => {
-    if (!user || !profile) {
-      toast.error('Please login to book a session');
-      return;
-    }
-
-    if (!mentor) return;
-    
-    setIsBooking(slot.id);
-    try {
-      // 1. Create order on logic backend
-      const res = await fetch('/api/razorpay/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: slot.fee }),
-      });
-      
-      const { order, error } = await res.json();
-      if (error) throw new Error(error);
-
-      // 2. Initialize Razorpay Checkout
-      const options = {
-        key: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID, 
-        amount: order.amount,
-        currency: order.currency,
-        name: 'SkillBridge',
-        description: `Mentorship Session with ${mentor.name}`,
-        order_id: order.id,
-        handler: async function (response: any) {
-          try {
-            // Verify payment
-            const verifyRes = await fetch('/api/razorpay/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              }),
-            });
-            
-            const verifyData = await verifyRes.json();
-            if (verifyData.verified) {
-              try {
-                // Atomically claim slot + create booking (race-condition safe)
-                const bookingId = await bookSlotTransaction(
-                  slot, mentor, user.uid, profile.name, response.razorpay_order_id
-                );
-                await confirmBookingPayment(bookingId, response.razorpay_payment_id);
-                toast.success('Session booked successfully!');
-                router.push('/sessions');
-              } catch (bookingErr: any) {
-                if (bookingErr.message === 'SLOT_ALREADY_BOOKED') {
-                  // Another student claimed this slot between payment and booking
-                  // Refresh slots so the UI shows current availability
-                  toast.error('This slot was just taken by someone else — please choose another time.');
-                  const freshSlots = await getMentorSlots(mentor.userId);
-                  setSlots(freshSlots);
-                } else if (bookingErr.message === 'SLOT_NOT_FOUND') {
-                  toast.error('This slot no longer exists. The mentor may have removed it.');
-                  const freshSlots = await getMentorSlots(mentor.userId);
-                  setSlots(freshSlots);
-                } else {
-                  toast.error('Booking failed: ' + bookingErr.message);
-                }
-              }
-            } else {
-              toast.error('Payment verification failed');
-            }
-          } catch (err: any) {
-            console.error('Verify error:', err);
-            toast.error('Failed to verify payment');
-          }
-        },
-        prefill: {
-          name: profile.name,
-          email: user.email,
-        },
-        theme: {
-          color: '#6366f1'
-        }
-      };
-
-      const rzp = new (window as any).Razorpay(options);
-      rzp.on('payment.failed', function (response: any) {
-        toast.error(`Payment Failed: ${response.error.description}`);
-      });
-      rzp.open();
-
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to initiate booking');
-    } finally {
-      setIsBooking(null);
-    }
-  };
 
   const handleMessageMentor = async () => {
     if (!user || !profile || !mentor) {
@@ -186,8 +89,6 @@ export default function MentorProfilePage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-in pb-16">
-      {/* Razorpay script */}
-      <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
       
       {/* Mentor Header */}
       <div className="bg-surface-card border border-border rounded-xl p-6 relative overflow-hidden">
@@ -286,6 +187,7 @@ export default function MentorProfilePage() {
               </CardTitle>
             </CardHeader>
             <CardContent className="p-0">
+              <p className="p-4 text-sm text-muted-foreground">You can view mentor availability. Paid booking is temporarily unavailable while payment verification is being secured.</p>
               {slots.length === 0 ? (
                 <div className="p-6 text-center text-sm text-muted-foreground">
                   No availability. Check back later.
@@ -312,13 +214,13 @@ export default function MentorProfilePage() {
                           </p>
                         </div>
                         <Button 
-                          onClick={() => handleBookSlot(slot)} 
-                          disabled={isBooking === slot.id}
+                          disabled
+                          title="Paid checkout is temporarily unavailable"
                           className="w-full bg-brand-500 hover:bg-brand-600 text-white shadow-md shadow-brand-500/20"
                           size="sm"
                         >
-                          {isBooking === slot.id ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Video className="w-4 h-4 mr-2" />}
-                          Book Session
+                          <Video className="w-4 h-4 mr-2" />
+                          Checkout unavailable
                         </Button>
                       </div>
                     );

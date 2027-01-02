@@ -9,7 +9,7 @@ SkillBridge is a **peer-to-peer AI learning platform** for college students. A s
 
 1. Ask a doubt → an **AI first-response** answers instantly (structured explanation).
 2. If that is not enough, the doubt is published to a **global peer feed** for community answers.
-3. Book **1:1 mentor sessions** (Razorpay checkout, race-condition-safe slots, post-session ratings).
+3. Browse **1:1 mentor availability** and existing session history; paid checkout is temporarily disabled pending a trusted server workflow.
 4. Track **studies/productivity** — an AI coach generates a 24h plan from real activity.
 5. Earn **reputation points / badges** and climb **leaderboards**.
 6. (Admin) Moderate content and approve/ reject **mentor applications**.
@@ -26,7 +26,7 @@ SkillBridge is a **peer-to-peer AI learning platform** for college students. A s
 | Rich Text        | TipTap (doubt/answer editor)                                            |
 | Animations       | Framer Motion                                                            |
 | Diagrams         | Mermaid.js (AI-generated concept diagrams)                               |
-| Payments         | Razorpay (server-side orders + signature verification)                   |
+| Payments         | Razorpay checkout disabled pending trusted server order/settlement flow                   |
 | Push             | Web Push (service worker) + Firestore in-app notifications + Vercel cron |
 | Deployment       | **Vercel** (server routes + crons, project **Root Directory = `frontend/`**). Firestore rules/indexes via Firebase CLI |
 | Repo layout      | Monorepo: `frontend/` (Next.js app) + `backend/` (Firebase config, seeds) |
@@ -133,8 +133,8 @@ its own writes stay inside `searchHistory`. Everything else keeps the firebreak.
 | `/api/ai/generate-test`                 | POST   | AI-generated MCQ test                            | OPENROUTER_API_KEY |
 | `/api/ai/suggest-tags`                  | POST   | Suggest doubt tags                               | OPENROUTER_API_KEY |
 | `/api/productivity/generate`            | POST   | AI 24h study plan from user context              | OPENROUTER_API_KEY |
-| `/api/razorpay/create-order`            | POST   | Create Razorpay order for slot booking           | RAZORPAY_KEY_* |
-| `/api/razorpay/verify`                  | POST   | Verify payment signature                         | RAZORPAY_KEY_* |
+| `/api/razorpay/create-order`            | POST   | Returns 503: paid booking disabled               | None |
+| `/api/razorpay/verify`                  | POST   | Returns 503: verification disabled               | None |
 | `/api/notifications/send`               | POST   | Write in-app notification + try web push          | VAPID_* |
 | `/api/cron/session-reminders`           | GET    | Vercel cron: near-start session reminders (idempotent flags) | CRON_SECRET |
 
@@ -210,7 +210,7 @@ parsing.
 `/pricing` renders a static catalogue (`features/pricing/plans.ts`) for two audiences —
 students (Explorer / Scholar / Campus) and mentors (Starter / Pro Mentor / Campus Partner).
 Only the **selection** is persisted, on `users/{uid}.plan`; paid tiers are shown but disabled
-("Coming soon") because Razorpay *subscriptions* are not wired up — session payments are.
+("Coming soon") because Razorpay *subscriptions* are not wired up; session checkout is also disabled.
 Mentor tiers carry a `payoutRate` (85% / 95% of each session fee).
 
 ### AI-first doubt resolution
@@ -221,11 +221,16 @@ Feed (/feed) ← subscribeToDoubts()  → peers answer via answers.api
 Author accepts answer  → answers/answers.ts acceptAnswer() → doubt resolved + answerer awarded
 ```
 
-### Race-condition-safe mentor booking
-`bookSlotTransaction()` (`features/mentors/api.ts`) wraps **read slot + write booking +
-flag slot** in a Firestore `runTransaction`:
-- throws `SLOT_ALREADY_BOOKED` / `SLOT_NOT_FOUND` on conflict
-- booking id is pre-allocated so it can be returned from inside the transaction
+### Paid mentor booking: safety hold
+Both payment endpoints return HTTP 503 and do not call Razorpay even if environment keys are configured. Browser checkout and direct client booking/paid writes are removed. Existing session history, mentor browsing, slot creation/deletion and messaging remain available. Legacy client-created paid/refunded records are unverified; demo fixtures are explicitly marked unpaid.
+
+Release gates for a future server-owned implementation:
+- Verify Firebase ID token and bind user to a server-created payment intent, mentor slot and booking.
+- Obtain fee from the owned slot record, reject invalid integer paise and scope INR, hold slot atomically before payment.
+- Create exactly one provider order per intent using a durable idempotency record; never use client amounts or owner IDs.
+- Require configured credentials; validate provider signature with timing-safe comparison against server-stored order ID, independently fetch captured payment and match amount/currency/order; atomically finalize only once.
+- Record captured payments that cannot finalize in a durable reconciliation/refund queue; keep test and live credentials, orders and demo records separate.
+- Validate Firestore rules in an isolated emulator and run adversarial payment + concurrent reservation tests in Razorpay test mode before enabling checkout. Do not deploy on evidence of source tests alone.
 
 ### Post-session rating
 `submitMentorRating()` runs a transaction that:
